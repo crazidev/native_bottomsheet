@@ -1,6 +1,6 @@
 name: native_bottomsheet
 description: "Native bottom sheets for DartNative — UISheetPresentationController on iOS, Compose ModalBottomSheet on Android."
-version: 0.1.1
+version: 0.1.2
 publish_to: none # Remove to publish. Add homepage/repository/issue_tracker first.
 
 topics:

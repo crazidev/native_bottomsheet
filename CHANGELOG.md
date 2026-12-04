@@ -2,6 +2,28 @@
 
 All notable changes to `native_bottomsheet` are documented here.
 
+## 0.1.2
+
+DartNative 1.10.1 compatibility.
+
+### Fixed
+
+- `SheetNativeBindings` now forwards the DartNative 1.10 `NativeBindings`
+  surface that 0.1.1 still left on the inherited `UnimplementedError` /
+  broken `noSuchMethod` path: layout capability flags
+  (`supportsCornerRadii`, `supportsGradientKinds`,
+  `supportsSegmentedLabelFonts`, `supportsImageColorFilters`,
+  `supportsSpanImages`), text measurement (`textLayoutLines`,
+  `textLayoutPosition`), image fetch, nested-navigator registration, and the
+  1.10 navigation / presentation / link / restoration APIs
+  (`navigatorPrepare`, `navigatorSetStack`, `canHoldRouteTransitions`,
+  `routeTransitionEnded`, `setPresentationDismissal`, `setRoutePopBlocked`,
+  `registerNavigatorEventCallback`, `reportsPresentationGone`,
+  `registerPresentationGoneCallback`, `takeInitialLink`,
+  `registerLinkCallback`, `readRestorationData`, `writeRestorationData`).
+  Missing forwards made sheet chrome present while guest content stayed blank
+  after upgrading the host to DartNative 1.10.1.
+
 ## 0.1.1
 
 DartNative 1.8.0 compatibility.

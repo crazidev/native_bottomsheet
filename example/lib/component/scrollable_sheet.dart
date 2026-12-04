@@ -61,42 +61,25 @@ class _ScrollableSheetState extends State<ScrollableSheet> {
       ),
       brightness: Brightness.dark,
       backgroundColor: const Color(0xFF141416),
-      body: Expanded(
-        child: Container(
-          height: 600,
-          child: Column(
-            children: [
-              Padding(
-                padding: EdgeInsets.only(top: 40),
-                child: FastList(
-                  itemCount: 100,
-                  showScrollBar: true,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 8,
-                  ),
-                  itemBuilder: (context, index) {
-                    return Container(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      decoration: const BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(
-                            color: Color(0xFF2C2C2E),
-                            width: 0.5,
-                          ),
-                        ),
-                      ),
-                      child: Text(
-                        "Row $index",
-                        style: const TextStyle(color: Colors.white),
-                      ),
-                    );
-                  },
-                ),
+      // Scaffold body is not a Flex parent — do not wrap in Expanded.
+      body: FastList(
+        itemCount: 100,
+        showScrollBar: true,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        itemBuilder: (context, index) {
+          return Container(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            decoration: const BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: Color(0xFF2C2C2E), width: 0.5),
               ),
-            ],
-          ),
-        ),
+            ),
+            child: Text(
+              'Row $index',
+              style: const TextStyle(color: Colors.white),
+            ),
+          );
+        },
       ),
     );
   }

@@ -2,13 +2,15 @@ import 'dart:typed_data';
 
 import 'package:dartnative/dartnative.dart';
 import 'package:dartnative/plugin.dart';
+// ignore: implementation_imports
+import 'package:dartnative/src/bindings/uikit_bindings.dart' show ImageFetchEvent;
 
 /// Wraps platform [NativeBindings] to intercept mutation flushes and trigger
 /// an automatic layout + detent re-evaluation on the native sheet controller.
 ///
 /// Every member of [NativeBindings] is forwarded explicitly — see the note
 /// further down for why `noSuchMethod` cannot stand in for the forwarding.
-/// The list is validated against DartNative 1.8.0's `NativeBindings`; re-check
+/// The list is validated against DartNative 1.10.1's `NativeBindings`; re-check
 /// it whenever the SDK gains members (a missing forward compiles, then throws
 /// at runtime the first time the framework calls it inside a sheet).
 class SheetNativeBindings implements NativeBindings {
@@ -480,10 +482,101 @@ class SheetNativeBindings implements NativeBindings {
   bool get supportsWidthPercent => _inner.supportsWidthPercent;
 
   @override
+  bool get supportsCornerRadii => _inner.supportsCornerRadii;
+
+  @override
+  bool get supportsGradientKinds => _inner.supportsGradientKinds;
+
+  @override
+  bool get supportsSegmentedLabelFonts => _inner.supportsSegmentedLabelFonts;
+
+  @override
+  bool get supportsImageColorFilters => _inner.supportsImageColorFilters;
+
+  @override
+  bool get supportsSpanImages => _inner.supportsSpanImages;
+
+  @override
   bool get supportsFittedBox => _inner.supportsFittedBox;
 
   @override
   bool get supportsFlexLoose => _inner.supportsFlexLoose;
+
+  @override
+  int registerNestedNavigatorCallback(
+    void Function(int kind, int a, int b) callback,
+  ) => _inner.registerNestedNavigatorCallback(callback);
+
+  @override
+  bool get supportsImageFetch => _inner.supportsImageFetch;
+
+  @override
+  bool startImageFetch(
+    int id, {
+    required String url,
+    required int cachePolicy,
+    required String headers,
+    required int cacheWidth,
+    required int cacheHeight,
+    required void Function(ImageFetchEvent event) onEvent,
+  }) => _inner.startImageFetch(
+    id,
+    url: url,
+    cachePolicy: cachePolicy,
+    headers: headers,
+    cacheWidth: cacheWidth,
+    cacheHeight: cacheHeight,
+    onEvent: onEvent,
+  );
+
+  @override
+  void cancelImageFetch(int id) => _inner.cancelImageFetch(id);
+
+  @override
+  Float64List? textLayoutLines(
+    String text,
+    double fontSize,
+    int fontWeight,
+    String fontFamily,
+    double maxWidth,
+    int maxLines,
+    double lineHeight, {
+    bool italic = false,
+  }) => _inner.textLayoutLines(
+    text,
+    fontSize,
+    fontWeight,
+    fontFamily,
+    maxWidth,
+    maxLines,
+    lineHeight,
+    italic: italic,
+  );
+
+  @override
+  int? textLayoutPosition(
+    String text,
+    double fontSize,
+    int fontWeight,
+    String fontFamily,
+    double maxWidth,
+    int maxLines,
+    double lineHeight,
+    double x,
+    double y, {
+    bool italic = false,
+  }) => _inner.textLayoutPosition(
+    text,
+    fontSize,
+    fontWeight,
+    fontFamily,
+    maxWidth,
+    maxLines,
+    lineHeight,
+    x,
+    y,
+    italic: italic,
+  );
 
   @override
   int registerArrangementPaneCallback(
@@ -585,6 +678,24 @@ class SheetNativeBindings implements NativeBindings {
       _inner.navigatorCommitReplace(rootViewId);
 
   @override
+  bool get canHoldRouteTransitions => _inner.canHoldRouteTransitions;
+
+  @override
+  void routeTransitionEnded(int nativeId, {required bool forward}) =>
+      _inner.routeTransitionEnded(nativeId, forward: forward);
+
+  @override
+  int navigatorPrepare({int aboveRootId = 0, int replacesRootId = 0}) =>
+      _inner.navigatorPrepare(
+        aboveRootId: aboveRootId,
+        replacesRootId: replacesRootId,
+      );
+
+  @override
+  void navigatorSetStack(List<int> rootIds, {bool rootGone = false}) =>
+      _inner.navigatorSetStack(rootIds, rootGone: rootGone);
+
+  @override
   ({int handle, Rect rect}) captureHeroSnapshot(int viewId) =>
       _inner.captureHeroSnapshot(viewId);
 
@@ -678,9 +789,51 @@ class SheetNativeBindings implements NativeBindings {
       _inner.setPresentationDismissible(rootViewId, dismissible);
 
   @override
+  void setPresentationDismissal(
+    int rootViewId, {
+    required bool barrierDismissible,
+    required bool enableDrag,
+  }) => _inner.setPresentationDismissal(
+    rootViewId,
+    barrierDismissible: barrierDismissible,
+    enableDrag: enableDrag,
+  );
+
+  @override
+  void setRoutePopBlocked(int rootViewId, bool blocked) =>
+      _inner.setRoutePopBlocked(rootViewId, blocked);
+
+  @override
+  bool registerNavigatorEventCallback(
+    void Function(int rootViewId, int kind) callback,
+  ) => _inner.registerNavigatorEventCallback(callback);
+
+  @override
+  String? takeInitialLink() => _inner.takeInitialLink();
+
+  @override
+  void registerLinkCallback(void Function(String link) callback) =>
+      _inner.registerLinkCallback(callback);
+
+  @override
+  Uint8List? readRestorationData() => _inner.readRestorationData();
+
+  @override
+  void writeRestorationData(Uint8List data) =>
+      _inner.writeRestorationData(data);
+
+  @override
   void registerPresentationDismissAttemptCallback(
     void Function(int rootViewId) callback,
   ) => _inner.registerPresentationDismissAttemptCallback(callback);
+
+  @override
+  bool get reportsPresentationGone => _inner.reportsPresentationGone;
+
+  @override
+  void registerPresentationGoneCallback(
+    void Function(int rootViewId) callback,
+  ) => _inner.registerPresentationGoneCallback(callback);
 
   @override
   int presentDartBottomOverlay({
