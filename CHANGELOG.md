@@ -2,6 +2,22 @@
 
 All notable changes to `native_bottomsheet` are documented here.
 
+## 0.1.3
+
+DartNative 1.16.0 compatibility and CI/CD setup.
+
+### Changed
+
+- Updated `SheetNativeBindings` to forward the full DartNative 1.16.0
+  `NativeBindings` interface (updated `applyMutations`,
+  `registerScrollCallback`, `measureText`, `resetViews`, and all 1.11–1.16
+  navigation, overlay, text layout, and system bar/theme methods; removed
+  deprecated `registerMediaPickerCallback`).
+- Removed unused `dart:io` import in `example/lib/component/routed_frameworks_sheet.dart`.
+- Updated `example/dn_plugins.lock` and lockfiles for DartNative 1.16.0.
+- Added `.github/workflows/ci.yml` to analyze, build unsigned iOS `.ipa` and
+  Android `.apk` artifacts, and upload both to AppDrop.
+
 ## 0.1.2
 
 DartNative 1.10.1 compatibility.
