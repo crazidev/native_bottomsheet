@@ -91,6 +91,7 @@ jobs:
   build-ios:
     name: Unsigned iOS IPA & AppDrop
     needs: analyze
+    environment: dartnative
     runs-on: macos-latest
     timeout-minutes: 60
 
@@ -215,6 +216,7 @@ jobs:
   build-android:
     name: Android APK & AppDrop
     needs: analyze
+    environment: dartnative
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -228,13 +230,13 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK 36
-        uses: android-actions/setup-android@v3
-
       - name: Install Android SDK 36 and NDK
         run: |
           set -euo pipefail
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;28.2.13676358"
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          sdkmanager="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;28.2.13676358"
 
       - name: Set up Node.js for AppDrop
         uses: actions/setup-node@v4
