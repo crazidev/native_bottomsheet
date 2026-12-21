@@ -1,0 +1,358 @@
+name: CI & AppDrop
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: Build number (CFBundleVersion / versionCode; defaults to github.run_number)
+        required: false
+        type: string
+      label:
+        description: Optional AppDrop label (defaults to branch or PR ref)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DN_RELEASE: "1.16.0"
+  DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
+  BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+  APP_LABEL: ${{ inputs.label || github.head_ref || github.ref_name }}
+
+jobs:
+  analyze:
+    name: Analyze
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Resolve cache inputs
+        id: cache-inputs
+        run: |
+          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
+          echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Cache DartNative SDK
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/zero
+          key: dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.sdk }}
+          restore-keys: |
+            dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-
+
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dn-pub-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'example/pubspec.yaml', 'example/pubspec.lock', 'example/dn_plugins.lock') }}
+          restore-keys: |
+            dn-pub-${{ runner.os }}-
+
+      - name: Install DartNative SDK
+        env:
+          SDK_CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          if [ "$SDK_CACHE_HIT" != "true" ] || [ ! -x "$HOME/zero/bin/dn" ]; then
+            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+          fi
+          echo "$HOME/zero/bin" >> "$GITHUB_PATH"
+          dn use "$DN_RELEASE"
+          dn --version
+
+      - name: Fetch dependencies and analyze package
+        run: |
+          set -euo pipefail
+          dn pub get
+          dn analyze
+
+      - name: Fetch dependencies and analyze example
+        working-directory: example
+        run: |
+          set -euo pipefail
+          dn pub get
+          dn analyze
+
+  build-ios:
+    name: Unsigned iOS IPA & AppDrop
+    needs: analyze
+    environment: dartnative
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js for AppDrop
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Resolve cache inputs
+        id: cache-inputs
+        run: |
+          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
+          xcode="$(xcodebuild -version | sed -n '1s/^Xcode //p')"
+          echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
+          echo "xcode=$xcode" >> "$GITHUB_OUTPUT"
+
+      - name: Cache DartNative SDK
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/zero
+          key: dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.sdk }}
+          restore-keys: |
+            dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-
+
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dn-pub-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'example/pubspec.yaml', 'example/pubspec.lock', 'example/dn_plugins.lock') }}
+          restore-keys: |
+            dn-pub-${{ runner.os }}-
+
+      - name: Install DartNative SDK
+        env:
+          SDK_CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          if [ "$SDK_CACHE_HIT" != "true" ] || [ ! -x "$HOME/zero/bin/dn" ]; then
+            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+          fi
+          echo "$HOME/zero/bin" >> "$GITHUB_PATH"
+          dn use "$DN_RELEASE"
+          dn --version
+
+      - name: Configure DartNative license
+        env:
+          DN_LICENSE_KEY: ${{ secrets.DN_LICENSE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "${DN_LICENSE_KEY:-}" ]; then
+            dn config --license-key "$DN_LICENSE_KEY"
+          else
+            echo "::warning::DN_LICENSE_KEY is not set; building with the free demo token."
+          fi
+
+      - name: Fetch dependencies and precache iOS artifacts
+        working-directory: example
+        run: |
+          set -euo pipefail
+          dn pub get
+          dn precache --ios
+
+      - name: Build unsigned iOS app
+        working-directory: example
+        run: |
+          set -euo pipefail
+          dn build ios --release --no-codesign --no-tree-shake-icons --build-number "$BUILD_NUMBER"
+
+      - name: Package unsigned IPA
+        id: ipa
+        working-directory: example
+        run: |
+          set -euo pipefail
+          app="build/ios/iphoneos/Runner.app"
+          test -d "$app"
+          ipa_dir="build/ios/ipa"
+          ipa="$ipa_dir/native-bottomsheet-unsigned-$BUILD_NUMBER.ipa"
+          rm -rf "$ipa_dir/Payload"
+          mkdir -p "$ipa_dir/Payload"
+          cp -R "$app" "$ipa_dir/Payload/Runner.app"
+          ditto -c -k --sequesterRsrc --keepParent "$ipa_dir/Payload" "$ipa"
+          echo "path=example/$ipa" >> "$GITHUB_OUTPUT"
+          ls -lh "$ipa"
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-bottomsheet-unsigned-ipa-${{ env.BUILD_NUMBER }}
+          path: ${{ steps.ipa.outputs.path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload IPA to AppDrop
+        id: appdrop
+        env:
+          APPDROP_UPDATE_LINK: ${{ secrets.APPDROP_IOS_UPDATE_LINK }}
+          IPA_PATH: ${{ steps.ipa.outputs.path }}
+        run: |
+          set -euo pipefail
+          args=(--yes appdrop "$IPA_PATH" --label "$APP_LABEL")
+          if [ -n "${APPDROP_UPDATE_LINK:-}" ]; then
+            args+=(--update "$APPDROP_UPDATE_LINK")
+          fi
+          url="$(npx "${args[@]}")"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "AppDrop iOS URL: $url"
+          {
+            echo "### iOS Unsigned IPA (AppDrop)"
+            echo ""
+            echo "- Build number: \`$BUILD_NUMBER\`"
+            echo "- DartNative: \`$DN_RELEASE\`"
+            echo "- Label: \`$APP_LABEL\`"
+            echo "- Install link: $url"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build-android:
+    name: Android APK & AppDrop
+    needs: analyze
+    environment: dartnative
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK 36 and NDK
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          sdkmanager="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;28.2.13676358"
+
+      - name: Set up Node.js for AppDrop
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Resolve cache inputs
+        id: cache-inputs
+        run: |
+          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
+          echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Cache DartNative SDK
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/zero
+          key: dn-sdk-android-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.sdk }}
+          restore-keys: |
+            dn-sdk-android-${{ runner.os }}-${{ env.DN_RELEASE }}-
+            dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-
+
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dn-pub-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'example/pubspec.yaml', 'example/pubspec.lock', 'example/dn_plugins.lock') }}
+          restore-keys: |
+            dn-pub-${{ runner.os }}-
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: dn-gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'example/android/**/*.gradle*', 'example/android/gradle/wrapper/gradle-wrapper.properties', 'example/pubspec.lock', 'example/dn_plugins.lock') }}
+          restore-keys: |
+            dn-gradle-${{ runner.os }}-
+
+      - name: Install DartNative SDK
+        env:
+          SDK_CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          if [ "$SDK_CACHE_HIT" != "true" ] || [ ! -x "$HOME/zero/bin/dn" ]; then
+            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+          fi
+          echo "$HOME/zero/bin" >> "$GITHUB_PATH"
+          dn use "$DN_RELEASE"
+          dn --version
+
+      - name: Configure DartNative license
+        env:
+          DN_LICENSE_KEY: ${{ secrets.DN_LICENSE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "${DN_LICENSE_KEY:-}" ]; then
+            dn config --license-key "$DN_LICENSE_KEY"
+          else
+            echo "::warning::DN_LICENSE_KEY is not set; building with the free demo token."
+          fi
+
+      - name: Fetch dependencies
+        working-directory: example
+        run: dn pub get
+
+      - name: Build Android APK
+        working-directory: example
+        run: |
+          set -euo pipefail
+          dn build apk --release --no-tree-shake-icons --build-number "$BUILD_NUMBER"
+
+      - name: Locate APK
+        id: apk
+        working-directory: example
+        run: |
+          set -euo pipefail
+          apk="$(find build/app/outputs -type f -name '*.apk' | head -n 1)"
+          if [ -z "$apk" ] || [ ! -f "$apk" ]; then
+            echo "::error::Could not find built APK under example/build/app/outputs"
+            exit 1
+          fi
+          dest="build/app/outputs/native-bottomsheet-$BUILD_NUMBER.apk"
+          cp "$apk" "$dest"
+          echo "path=example/$dest" >> "$GITHUB_OUTPUT"
+          ls -lh "$dest"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-bottomsheet-apk-${{ env.BUILD_NUMBER }}
+          path: ${{ steps.apk.outputs.path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload APK to AppDrop
+        id: appdrop
+        env:
+          APPDROP_UPDATE_LINK: ${{ secrets.APPDROP_ANDROID_UPDATE_LINK }}
+          APK_PATH: ${{ steps.apk.outputs.path }}
+        run: |
+          set -euo pipefail
+          args=(--yes appdrop "$APK_PATH" --label "$APP_LABEL")
+          if [ -n "${APPDROP_UPDATE_LINK:-}" ]; then
+            args+=(--update "$APPDROP_UPDATE_LINK")
+          fi
+          url="$(npx "${args[@]}")"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "AppDrop Android URL: $url"
+          {
+            echo "### Android APK (AppDrop)"
+            echo ""
+            echo "- Build number: \`$BUILD_NUMBER\`"
+            echo "- DartNative: \`$DN_RELEASE\`"
+            echo "- Label: \`$APP_LABEL\`"
+            echo "- Install link: $url"
+          } >> "$GITHUB_STEP_SUMMARY"

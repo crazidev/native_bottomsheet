@@ -1,0 +1,125 @@
+name: Publish to dartpub.dev
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      plugin_version:
+        description: Optional plugin version override (defaults to pubspec.yaml version)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  DN_RELEASE: "1.16.0"
+  DN_SDK_URL: https://cdn.dartnative.com/dn_infra/sdk/latest/dn-sdk.tar.gz
+
+jobs:
+  publish:
+    name: Build & Publish to dartpub.dev
+    environment: dartnative
+    runs-on: macos-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK 36 and NDK
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
+          sdkmanager="$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;28.2.13676358"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+
+      - name: Resolve cache inputs
+        id: cache-inputs
+        run: |
+          sdk_sha="$(curl -fsSL --retry 3 --retry-all-errors "$DN_SDK_URL.sha256" | cut -d' ' -f1)"
+          echo "sdk=$sdk_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Cache DartNative SDK
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/zero
+          key: dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-${{ steps.cache-inputs.outputs.sdk }}
+          restore-keys: |
+            dn-sdk-${{ runner.os }}-${{ env.DN_RELEASE }}-
+
+      - name: Cache pub packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: dn-pub-${{ runner.os }}-${{ hashFiles('pubspec.yaml', 'pubspec.lock', 'example/pubspec.yaml', 'example/pubspec.lock', 'example/dn_plugins.lock') }}
+          restore-keys: |
+            dn-pub-${{ runner.os }}-
+
+      - name: Install DartNative SDK
+        env:
+          SDK_CACHE_HIT: ${{ steps.sdk-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/zero/bin:$PATH"
+          if [ "$SDK_CACHE_HIT" != "true" ] || [ ! -x "$HOME/zero/bin/dn" ]; then
+            curl -fsSL --retry 3 --retry-all-errors https://cdn.dartnative.com/install.sh | sh
+          fi
+          echo "$HOME/zero/bin" >> "$GITHUB_PATH"
+          dn use "$DN_RELEASE"
+          dn --version
+
+      - name: Configure DartNative license
+        env:
+          DN_LICENSE_KEY: ${{ secrets.DN_LICENSE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -n "${DN_LICENSE_KEY:-}" ]; then
+            dn config --license-key "$DN_LICENSE_KEY"
+          fi
+
+      - name: Fetch dependencies, analyze, and precache
+        run: |
+          set -euo pipefail
+          dn pub get
+          dn analyze
+          dn precache
+
+      - name: Publish to dartpub.dev
+        env:
+          DN_PUBLISH_TOKEN: ${{ secrets.DN_PUBLISH_TOKEN }}
+          INPUT_VERSION: ${{ inputs.plugin_version }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DN_PUBLISH_TOKEN:-}" ]; then
+            echo "::error::DN_PUBLISH_TOKEN is not set in the dartnative environment."
+            exit 1
+          fi
+
+          version="${INPUT_VERSION:-}"
+          if [ -z "$version" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          fi
+
+          args=(publish --token "$DN_PUBLISH_TOKEN")
+          if [ -n "$version" ]; then
+            args+=(--plugin-version "$version")
+          fi
+
+          dn "${args[@]}"
