@@ -17,6 +17,10 @@ DartNative 1.16.0 compatibility and CI/CD setup.
 - Updated `example/dn_plugins.lock` and lockfiles for DartNative 1.16.0.
 - Added `.github/workflows/ci.yml` to analyze, build unsigned iOS `.ipa` and
   Android `.apk` artifacts, and upload both to AppDrop.
+- Added `.github/workflows/publish.yml` to build and publish to `dartpub.dev`
+  using `dn publish`.
+- Fixed `example/android` CI builds (removed hardcoded macOS
+  `org.gradle.java.home` and added Google's Maven Central mirror).
 
 ## 0.1.2
 

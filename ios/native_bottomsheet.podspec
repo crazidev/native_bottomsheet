@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'native_bottomsheet'
-  s.version          = '0.1.1'
+  s.version          = '0.1.3'
   s.summary          = 'Native bottom sheets for DartNative.'
   s.homepage         = 'https://dartpub.dev'
   s.license          = { :type => 'MIT' }
