@@ -10,6 +10,11 @@ on:
         description: Optional plugin version override (defaults to pubspec.yaml version)
         required: false
         type: string
+      sync_only:
+        description: Only sync README, CHANGELOG, and example docs to dartpub.dev without publishing
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -34,12 +39,14 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Java 17
+        if: ${{ inputs.sync_only != true }}
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
       - name: Install Android SDK 36 and NDK
+        if: ${{ inputs.sync_only != true }}
         run: |
           set -euo pipefail
           sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}"
@@ -94,17 +101,21 @@ jobs:
             dn config --license-key "$DN_LICENSE_KEY"
           fi
 
-      - name: Fetch dependencies, analyze, and precache
+      - name: Fetch dependencies and analyze
         run: |
           set -euo pipefail
           dn pub get
           dn analyze
-          dn precache
 
-      - name: Publish to dartpub.dev
+      - name: Precache native artifacts
+        if: ${{ inputs.sync_only != true }}
+        run: dn precache
+
+      - name: Publish or sync on dartpub.dev
         env:
           DN_PUBLISH_TOKEN: ${{ secrets.DN_PUBLISH_TOKEN }}
           INPUT_VERSION: ${{ inputs.plugin_version }}
+          SYNC_ONLY: ${{ inputs.sync_only || false }}
         run: |
           set -euo pipefail
           if [ -z "${DN_PUBLISH_TOKEN:-}" ]; then
@@ -117,13 +128,17 @@ jobs:
             version="${GITHUB_REF_NAME#v}"
           fi
 
-          args=(publish --token "$DN_PUBLISH_TOKEN")
-          if [ -n "$version" ]; then
-            args+=(--plugin-version "$version")
+          if [ "$SYNC_ONLY" = "true" ]; then
+            args=(plugin sync --token "$DN_PUBLISH_TOKEN")
+          else
+            args=(publish --token "$DN_PUBLISH_TOKEN")
+            if [ -d /Applications/Xcode_26.3.0.app/Contents/Developer ]; then
+              export DEVELOPER_DIR=/Applications/Xcode_26.3.0.app/Contents/Developer
+            fi
           fi
 
-          if [ -d /Applications/Xcode_26.3.0.app/Contents/Developer ]; then
-            export DEVELOPER_DIR=/Applications/Xcode_26.3.0.app/Contents/Developer
+          if [ -n "$version" ]; then
+            args+=(--plugin-version "$version")
           fi
 
           dn "${args[@]}"
