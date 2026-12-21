@@ -47,7 +47,7 @@ Native bottom sheets for [DartNative](https://dartnative.com/) — powered by `U
 
 ```yaml
 dependencies:
-  native_bottomsheet: ^0.1.0
+  native_bottomsheet: ^0.1.3
 ```
 
 ### 2. Register FFI bindings
