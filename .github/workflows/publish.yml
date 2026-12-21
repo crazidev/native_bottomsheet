@@ -122,4 +122,8 @@ jobs:
             args+=(--plugin-version "$version")
           fi
 
+          if [ -d /Applications/Xcode_26.3.0.app/Contents/Developer ]; then
+            export DEVELOPER_DIR=/Applications/Xcode_26.3.0.app/Contents/Developer
+          fi
+
           dn "${args[@]}"
